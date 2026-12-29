@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Lending Agent Sandbox · Kita</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <nav>
+        <a class="brand" href="https://www.kita.ai/"><i></i>Kita</a
+        ><span>The Lender’s AI Lab</span
+        ><a
+          class="demo"
+          href="https://demo.kita.ai/"
+          target="_blank"
+          rel="noopener"
+          >Book a demo ↗</a
+        >
+      </nav>
+    </header>
+    <main>
+      <div class="title">
+        <div>
+          <div class="event">MASTERCLASS <b>·</b> JAN 7, 2027</div>
+          <h1>Lending Agent Sandbox</h1>
+        </div>
+        <button id="reset">↺ &nbsp; Reset</button>
+      </div>
+      <div class="columns">
+        <div>
+          <section>
+            <div class="row">
+              <h2>Deal packet</h2>
+              <small>Synthetic equipment loan</small>
+            </div>
+            <label for="note">Deal note</label>
+            <textarea id="note" rows="3" readonly></textarea>
+            <div class="row">
+              <h3>Documents</h3>
+              <small id="count"></small>
+            </div>
+            <div id="docs"></div>
+          </section>
+          <section class="policies">
+            <h2>Credit guardrails</h2>
+            <div class="row">
+              <label for="min">Min DSCR</label>
+              <div class="minimum">
+                <input
+                  id="min"
+                  type="number"
+                  aria-label="Minimum DSCR"
+                  step=".01"
+                  min=".01"
+                  value="1.25"
+                  required
+                />×
+              </div>
+            </div>
+            <label
+              ><input class="toggle" type="checkbox" id="months" checked />Flag
+              missing bank months</label
+            >
+            <label
+              ><input
+                class="toggle"
+                type="checkbox"
+                id="proof"
+                checked
+              />Require invoice proof for add-backs</label
+            >
+          </section>
+          <button id="run">▷ &nbsp; Run review</button>
+          <small id="error" role="alert"></small>
+        </div>
+        <section class="trace">
+          <div class="row">
+            <h2>Execution trace</h2>
+            <span id="state" role="status">Ready</span>
+          </div>
+          <div id="result"></div>
+        </section>
+      </div>
+      <footer>
+        For training only · Use synthetic data · Final credit decisions belong
+        to your team
+      </footer>
+    </main>
+    <dialog>
+      <div class="row">
+        <strong id="source"></strong
+        ><button id="close" aria-label="Close">×</button>
+      </div>
+      <article></article>
+    </dialog>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
