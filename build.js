@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { copyFile } from "node:fs/promises";
+import { copyFile, cp } from "node:fs/promises";
 await build({
   entryPoints: ["app.ts"],
   bundle: true,
@@ -10,3 +10,4 @@ await build({
 });
 for (const file of ["index.html", "style.css"])
   await copyFile(file, "dist/" + file);
+await cp("pages", "dist/pages", { recursive: true });

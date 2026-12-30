@@ -1,3 +1,4 @@
+import { pageId } from "./documents.mjs";
 import { pilotPlan } from "./pilot.ts";
 import {
   review,
@@ -7,6 +8,7 @@ import {
   defaults,
   type Doc,
   type Decision,
+  type Reading,
 } from "./review.ts";
 const get = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
@@ -38,7 +40,7 @@ const icon = (i: number) =>
   '"/></svg>';
 const steps = [
   ["Classify documents", "Identify each document and its role"],
-  ["Sample extractions", "Link each value to its source page"],
+  ["Document readings", "Link each value to its source page"],
   ["Check guardrails", "Apply your credit policy"],
   ["Draft follow-up", "Request missing evidence"],
 ];
@@ -69,6 +71,9 @@ let position = 0;
 let timer: number | undefined;
 const slide = get("slide");
 const controls = get("controls");
+const mode = get<HTMLSelectElement>("mode");
+let readings: Record<string, Reading> = {};
+let provider = "";
 let previous: ReturnType<typeof review> | undefined;
 function list() {
   get("count").textContent = docs.length + " files";
@@ -92,6 +97,16 @@ function list() {
 function clear() {
   version++;
   pause();
+  const live = mode.value === "live";
+  get("disclosure").textContent = live
+    ? "Live document reading · Local credit rules and simulated follow-up."
+    : "Simulation · Preloaded sample facts and local rules. No live AI calls.";
+  owners.Extract = live
+    ? [
+        "Document reader · " + (provider || "Live"),
+        "The provider reads the sample images. The sandbox checks the returned text against each source page before using it.",
+      ]
+    : sampleOwner;
   slide.hidden = true;
   result.hidden = false;
   controls.hidden = true;
@@ -100,10 +115,16 @@ function clear() {
   state.className = "";
   result.innerHTML = ready;
   get("error").textContent = "";
+  get("readerInfo").textContent = live
+    ? "Reads only the sample images on the server."
+    : "Uses the built-in sample readings.";
   run.disabled = false;
   run.textContent = "▷   Run review";
 }
 get("reset").onclick = () => {
+  mode.value = "sample";
+  readings = {};
+  provider = "";
   for (const key of ["proof", "months"]) input(key).checked = true;
   input("min").value = "1.25";
   input("note").value = note;
@@ -113,7 +134,6 @@ get("reset").onclick = () => {
   clear();
   list();
 };
-get("reset").click();
 function source(doc: Doc, index = 1, value = "") {
   pause();
   get("source").textContent = doc.name + " · Page " + index;
@@ -131,6 +151,10 @@ function source(doc: Doc, index = 1, value = "") {
         ? text.replace(escape(value), "<mark>" + escape(value) + "</mark>")
         : text) +
       "\n\n";
+    const image = document.createElement("img");
+    image.src = "pages/" + pageId(doc, i + 1) + ".png";
+    image.alt = doc.name + " page " + (i + 1);
+    section.append(image);
     article.append(section);
   }
 }
@@ -156,6 +180,13 @@ const owners = {
     "Human",
     "A reviewer weighs context, resolves exceptions and decides whether an expense is non-recurring. Your team owns the credit decision.",
   ],
+};
+const sampleOwner = owners.Extract;
+get("reset").click();
+mode.onchange = () => {
+  decision = "pending";
+  clear();
+  execute();
 };
 type Owner = keyof typeof owners;
 const item = (tag: Owner, content: string, doc?: Doc) =>
@@ -201,7 +232,62 @@ async function execute() {
     proof: input("proof").checked,
   };
   pause();
-  const next = review(docs, policy, undefined, undefined, decision);
+  const live = mode.value === "live";
+  const ids = [
+    ...new Set(
+      docs.flatMap((doc) => doc.pages.map((_, i) => pageId(doc, i + 1))),
+    ),
+  ].filter((id) => !readings[id]);
+  if (live && ids.length) {
+    run.disabled = true;
+    state.textContent = "Reading images";
+    result.innerHTML = "";
+    slide.hidden = true;
+    result.hidden = false;
+    controls.hidden = true;
+    try {
+      const response = await fetch("/api/read", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pages: ids }),
+        signal: AbortSignal.timeout(30000),
+      });
+      const data = await response.json();
+      if (current !== version) return;
+      if (!response.ok) throw Error(data.error);
+      if (
+        !ids.every((id) => data.readings?.[id]) ||
+        (provider && provider !== data.provider)
+      )
+        throw Error("Reading incomplete.");
+      provider = data.provider;
+      Object.assign(readings, data.readings);
+      owners.Extract[0] = "Document reader · " + provider;
+    } catch (error) {
+      if (current !== version) return;
+      clear();
+      const reason =
+        error instanceof Error && error.message.startsWith("Unverified page:")
+          ? error.message
+          : "Live extraction unavailable.";
+      get("error").textContent =
+        reason + " Check the document manually or switch to Sample facts.";
+      result.innerHTML = item(
+        "Human",
+        escape(reason) + " Review paused. No credit checks were run.",
+      );
+      state.textContent = "Needs review";
+      return;
+    }
+  }
+  const next = review(
+    docs,
+    policy,
+    undefined,
+    undefined,
+    decision,
+    live ? readings : undefined,
+  );
   if (!next.proposal) decision = "pending";
   const proposal = next.proposal;
   const reviewerChange =
@@ -231,12 +317,15 @@ async function execute() {
       )
     : "";
   const before = previous?.draft;
+  get("readerInfo").textContent = live
+    ? provider + " · Verified against the sample pages."
+    : "Uses the built-in sample readings.";
   state.textContent = "Running";
   state.className = "active";
   run.disabled = true;
   result.innerHTML = "";
   const stages = [
-    item("Extract", "Sample deal note · " + escape(note)) +
+    item("Rule", "Sample deal note · " + escape(note)) +
       next.arrivals
         .map(({ doc, type }) =>
           item("Extract", escape(doc.name) + " · " + type, doc),
@@ -390,9 +479,20 @@ async function execute() {
   get("download").onclick = () => {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(
-      new Blob([pilotPlan(docs, policy, decision)], {
-        type: "text/markdown;charset=utf-8",
-      }),
+      new Blob(
+        [
+          pilotPlan(
+            docs,
+            policy,
+            decision,
+            live ? readings : undefined,
+            live ? provider : undefined,
+          ),
+        ],
+        {
+          type: "text/markdown;charset=utf-8",
+        },
+      ),
     );
     link.download = "kita-cnc-pilot-plan.md";
     link.click();

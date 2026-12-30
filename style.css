@@ -732,3 +732,20 @@ details {
     flex-wrap: wrap;
   }
 }
+
+article img {
+  display: block;
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+dialog {
+  max-height: 90vh;
+  width: min(680px, 94%);
+}
+#readerInfo {
+  display: block;
+}
+#mode {
+  margin: 0 0 6px;
+}

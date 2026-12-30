@@ -2,7 +2,7 @@
   "type": "module",
   "scripts": {
     "build": "node --preserve-symlinks build.js",
-    "test": "node review.test.ts"
+    "test": "node review.test.ts && node reader.test.mjs"
   },
   "devDependencies": {
     "esbuild": "0.28.2",

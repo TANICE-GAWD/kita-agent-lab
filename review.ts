@@ -1,75 +1,19 @@
 export type Doc = { id: string; name: string; pages: string[] };
 export type Decision = "pending" | "accept" | "reject" | "evidence";
 export const defaults = { min: 1.25, months: true, proof: true };
-export const note =
-  "A machine shop wants to finance a new CNC machine. The owner claims an $18,000 emergency repair was a one-time expense. Please review January through March statements.";
-const shop = "Westfield Machine Works";
-const doc = (name: string, ...pages: string[]): Doc => ({
-  id: name,
-  name,
-  pages: pages.map((page) => shop + "\n" + page),
-});
-const statement = (month: string, account = "4821") =>
-  "Bank statement\nOperating account ending " +
-  account +
-  "\nPeriod: " +
-  month +
-  " 2026";
-const estimate = doc(
-  "Repair estimate",
-  "Repair estimate\nEmergency repair: $18,000",
-);
-export const packet = [
-  doc(
-    "Annual financial summary",
-    "Annual financial summary\nCash available for debt service: $120,000",
-    "Expense detail\nEmergency repair: $18,000",
-  ),
-  doc(
-    "Debt schedule",
-    "Debt schedule\nAnnual debt service: $100,000\nIncludes proposed CNC financing",
-  ),
-  doc("Bank statements", statement("January"), statement("February")),
-  estimate,
-];
-export const replies = {
-  "March + repeat estimate": [
-    doc("March statement", statement("March")),
-    estimate,
-  ],
-  "Matching paid invoice": [
-    doc("Paid invoice", "Paid invoice\nEmergency repair: $18,000"),
-  ],
-  "March · wrong account": [
-    doc("Other account statement", statement("March", "9172")),
-  ],
-  "Invoice · different amount": [
-    doc("Disputed invoice", "Paid invoice\nEmergency repair: $16,000"),
-  ],
-};
+import { shop, documentType, sampleFields, pageId } from "./documents.mjs";
+export { note, packet, replies } from "./documents.mjs";
+export type Reading = { type: string; lines: string[] };
 export const periods = ["January", "February", "March"];
 const money = (amount: number) =>
   "$" + amount.toLocaleString("en-US", { maximumFractionDigits: 2 });
-// Sample facts reference the exact line on each bundled page.
-const sampleFields = {
-  "Annual financial summary": [["Available cash"], ["Repair claim"]],
-  "Debt schedule": [["Annual debt service"]],
-  "Bank statements": [
-    ["Account", "Period"],
-    ["Account", "Period"],
-  ],
-  "March statement": [["Account", "Period"]],
-  "Other account statement": [["Account", "Period"]],
-  "Repair estimate": [["Estimate"]],
-  "Paid invoice": [["Payment status", "Invoice amount"]],
-  "Disputed invoice": [["Payment status", "Invoice amount"]],
-} as const;
 export function review(
   docs: Doc[],
   policy: typeof defaults,
   account = "4821",
   borrower = shop,
   decision: Decision = "pending",
+  readings?: Record<string, Reading>,
 ) {
   const seen = new Set<string>();
   const facts: { doc: Doc; page: number; value: string; label: string }[] = [];
@@ -86,15 +30,12 @@ export function review(
   const arrivals = docs.map((doc) => {
     if (seen.has(doc.id)) return { doc, type: "Duplicate · counted once" };
     seen.add(doc.id);
-    const fields = sampleFields[doc.id as keyof typeof sampleFields];
-    const type =
-      fields?.[0][0] === "Account"
-        ? "Bank statement"
-        : fields?.[0][0] === "Payment status"
-          ? "Invoice"
-          : doc.name;
+    const fields = sampleFields[doc.id];
+    const type = readings?.[pageId(doc, 1)].type ?? documentType(doc);
     doc.pages.forEach((page, index) => {
-      const lines = page.split("\n");
+      const lines = readings
+        ? readings[pageId(doc, index + 1)].lines
+        : page.split("\n");
       const labels: readonly string[] = fields?.[index] ?? [];
       const cite = (label: string, value: string) =>
         facts.push({ doc, page: index + 1, label, value });

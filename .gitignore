@@ -2,3 +2,6 @@ node_modules/
 dist/
 /sites/
 architecture.md
+/gemini-prompt.txt
+.env*
+.vercel/

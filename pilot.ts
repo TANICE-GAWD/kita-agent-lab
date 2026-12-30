@@ -6,6 +6,7 @@ import {
   review,
   type Doc,
   type Decision,
+  type Reading,
 } from "./review.ts";
 const march = replies["March + repeat estimate"];
 const invoice = replies["Matching paid invoice"];
@@ -107,8 +108,17 @@ export function pilotPlan(
   docs: Doc[],
   policy: typeof defaults,
   decision: Decision = "pending",
+  readings?: Record<string, Reading>,
+  provider = "Sample facts",
 ) {
-  const current = review(docs, policy, undefined, undefined, decision);
+  const current = review(
+    docs,
+    policy,
+    undefined,
+    undefined,
+    decision,
+    readings,
+  );
   const lines = [
     "# CNC equipment loan pilot plan",
     note,
@@ -127,6 +137,7 @@ export function pilotPlan(
           .join("; "),
     ),
     "## Current review",
+    "Document reader: " + provider,
     "Arrivals: " + docs.map((doc) => doc.name).join(", "),
     ...current.checks.map(
       (c) =>

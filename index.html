@@ -38,6 +38,12 @@
               <h2>Deal packet</h2>
               <small>Synthetic equipment loan</small>
             </div>
+            <label for="mode">Document reader</label>
+            <select id="mode">
+              <option value="sample">Sample facts</option>
+              <option value="live">Live extraction</option>
+            </select>
+            <small id="readerInfo" role="status"></small>
             <label for="note">Deal note</label>
             <textarea id="note" rows="3" readonly></textarea>
             <div class="row">
@@ -83,10 +89,7 @@
             <h2>Execution trace</h2>
             <span id="state" role="status">Ready</span>
           </div>
-          <small
-            >Simulation · Preloaded sample facts and local rules. No live AI
-            calls.</small
-          >
+          <small id="disclosure"></small>
           <div id="controls" hidden>
             <button id="back">Previous step</button>
             <button id="forward">Next step</button>

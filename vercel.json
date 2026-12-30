@@ -1,0 +1,5 @@
+{
+  "functions": {
+    "api/read.mjs": { "includeFiles": "pages/*.png", "maxDuration": 30 }
+  }
+}
