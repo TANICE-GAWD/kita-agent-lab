@@ -1,16 +1,19 @@
 Lending Agent Sandbox
-https://kita-lending-agent-lab-2027.reflectivemint1024.chatgpt.site
+Local workshop preview · Synthetic facts, no live AI calls
 
 1. Read the sample CNC loan note. Click any document to inspect its pages.
 2. Set Min DSCR and toggle the bank-month and invoice checks. Click Run review.
    Changing a setting after the first run recalculates the results.
-3. Open Full execution trace and click a citation to see the highlighted source.
+3. Click a role label for an explanation. Open Full execution trace and click a citation to see the highlighted source.
    Pass means the rule is met, Watch means evidence is missing, and Flag
    means a reviewer needs to investigate. Your team makes the credit decision.
 4. Edit the follow-up email and click Copy email. Choose a borrower reply
    and click Apply reply. Compare drafts highlights changes and preserves
    your edits in the previous draft. Rewind to an earlier reply to try another.
-5. Try March + repeat estimate, then Matching paid invoice. DSCR rises from
-   1.20× to 1.38× and a review summary replaces the email.
+5. Try March + repeat estimate, then Matching paid invoice. The invoice
+   verifies payment. Compare 1.20× reported with 1.38× proposed. Accept the
+   add-back to use 1.38×, reject it or request evidence of a one-time repair.
 6. Click Download pilot plan to save the policy and results as Markdown.
    Reset or reload to start over. Both clear your edits and reply history.
+7. Presenter mode starts paused. Use Next step, Previous step or Play and
+   Pause. Fullscreen enlarges the view. Exit presenter returns to the review.

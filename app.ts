@@ -1,5 +1,13 @@
 import { pilotPlan } from "./pilot.ts";
-import { review, packet, note, replies, defaults, type Doc } from "./review.ts";
+import {
+  review,
+  packet,
+  note,
+  replies,
+  defaults,
+  type Doc,
+  type Decision,
+} from "./review.ts";
 const get = <T extends HTMLElement = HTMLElement>(id: string) =>
   document.getElementById(id) as T;
 const input = (id: string) => get<HTMLInputElement>(id);
@@ -55,6 +63,12 @@ const ready =
 let docs: Doc[] = [],
   history: (keyof typeof replies)[] = [],
   version = 0;
+let decision: Decision = "pending";
+let presenting = false;
+let position = 0;
+let timer: number | undefined;
+const slide = get("slide");
+const controls = get("controls");
 let previous: ReturnType<typeof review> | undefined;
 function list() {
   get("count").textContent = docs.length + " files";
@@ -77,6 +91,10 @@ function list() {
 }
 function clear() {
   version++;
+  pause();
+  slide.hidden = true;
+  result.hidden = false;
+  controls.hidden = true;
   previous = undefined;
   state.textContent = "Ready";
   state.className = "";
@@ -89,6 +107,7 @@ get("reset").onclick = () => {
   for (const key of ["proof", "months"]) input(key).checked = true;
   input("min").value = "1.25";
   input("note").value = note;
+  decision = "pending";
   history = [];
   docs = [...packet];
   clear();
@@ -96,6 +115,7 @@ get("reset").onclick = () => {
 };
 get("reset").click();
 function source(doc: Doc, index = 1, value = "") {
+  pause();
   get("source").textContent = doc.name + " · Page " + index;
   article.replaceChildren();
   dialog.showModal();
@@ -119,12 +139,33 @@ get("docs").onclick = (e) => {
   const button = (e.target as Element).closest("button");
   if (button) source(docs[Number(button.dataset.file)]);
 };
-const item = (tag: string, content: string) =>
-  '<div class="entry"><span class="tag ' +
+const owners = {
+  Extract: [
+    "AI Model · simulated",
+    "A model can recognize document types and read values from a page. Here the sample fields and citations are preloaded.",
+  ],
+  Agent: [
+    "AI Agent · simulated",
+    "An agent tracks what arrived, identifies open requests and prepares the next message. This exercise uses fixed templates and local state.",
+  ],
+  Rule: [
+    "Deterministic Rule",
+    "A fixed rule compares evidence with policy. The same inputs always produce the same result.",
+  ],
+  Human: [
+    "Human",
+    "A reviewer weighs context, resolves exceptions and decides whether an expense is non-recurring. Your team owns the credit decision.",
+  ],
+};
+type Owner = keyof typeof owners;
+const item = (tag: Owner, content: string, doc?: Doc) =>
+  '<div class="entry" data-doc="' +
+  (doc ? docs.indexOf(doc) : -1) +
+  '"><button class="tag ' +
   tag +
   '">' +
-  tag +
-  "</span>" +
+  owners[tag][0] +
+  "</button>" +
   content +
   "</div>";
 function compare(before: string, after: string) {
@@ -153,13 +194,42 @@ async function execute() {
   }
   get("error").textContent = "";
   const current = ++version;
-  const policyChange = previous && docs.length === previous.arrivals.length;
+  const sameEvidence = previous && docs.length === previous.arrivals.length;
   const policy = {
     min: input("min").valueAsNumber,
     months: input("months").checked,
     proof: input("proof").checked,
   };
-  const next = review(docs, policy);
+  pause();
+  const next = review(docs, policy, undefined, undefined, decision);
+  if (!next.proposal) decision = "pending";
+  const proposal = next.proposal;
+  const reviewerChange =
+    sameEvidence &&
+    previous?.proposal &&
+    proposal &&
+    previous.proposal.approval !== proposal.approval;
+  const policyChange = sameEvidence && !reviewerChange;
+  const approval = proposal
+    ? item(
+        "Human",
+        "<strong>" +
+          proposal.amount +
+          " repair · " +
+          proposal.approval +
+          "</strong>" +
+          "<p>Reported DSCR <b>" +
+          proposal.reported +
+          "</b> · Proposed adjusted DSCR <b>" +
+          proposal.adjusted +
+          "</b></p>" +
+          (proposal.matched
+            ? "<p>Invoice received ✓ · Amount matches ✓ · Payment confirmed ✓</p>"
+            : "<p>Invoice proof waived by policy.</p>") +
+          "<p>Was this a one-time expense? The reviewer must assess whether it could recur.</p>" +
+          '<div class="actions"><button data-decision="accept">Accept add-back</button><button data-decision="reject">Reject add-back</button><button data-decision="evidence">Request evidence</button></div>',
+      )
+    : "";
   const before = previous?.draft;
   state.textContent = "Running";
   state.className = "active";
@@ -169,7 +239,7 @@ async function execute() {
     item("Extract", "Sample deal note · " + escape(note)) +
       next.arrivals
         .map(({ doc, type }) =>
-          item("Extract", escape(doc.name) + " · " + type),
+          item("Extract", escape(doc.name) + " · " + type, doc),
         )
         .join(""),
     next.facts
@@ -186,6 +256,7 @@ async function execute() {
             " p. " +
             fact.page +
             "</button>",
+          fact.doc,
         ),
       )
       .join(""),
@@ -208,14 +279,15 @@ async function execute() {
       )
       .join(""),
     Object.values(next.requests)
-      .map((request) => item("Rule", "Request · " + request))
-      .join("") || item("Rule", "No open document requests"),
+      .map((request) => item("Agent", "Request · " + request))
+      .join("") || item("Agent", "No open document requests"),
   ];
   for (const [index, stage] of stages.entries()) {
     if (current !== version) return;
     state.textContent = steps[index][0];
     result.innerHTML += "<h3>" + steps[index][0] + "</h3>" + stage;
-    if (!previous) await new Promise((resolve) => setTimeout(resolve, 450));
+    if (!previous && !presenting)
+      await new Promise((resolve) => setTimeout(resolve, 450));
   }
   if (current !== version) return;
   const changes = previous
@@ -251,7 +323,7 @@ async function execute() {
         changes.push(
           (policyChange
             ? "Policy changed · request added · "
-            : "Request reopened · ") + request,
+            : "Request opened · ") + request,
         );
     }
     if (!changes.length) changes.push("No change to checks or requests.");
@@ -261,18 +333,26 @@ async function execute() {
     ? next.human
     : ["Review the verified evidence and make the credit decision."];
   result.innerHTML =
-    '<button id="download">Download pilot plan</button><h3>' +
+    '<button id="download">Download pilot plan</button>' +
+    approval +
+    "<h3>" +
     (next.draft ? "Follow-up email" : "Review summary") +
     "</h3>" +
     item(
-      "Rule",
+      next.draft ? "Agent" : "Human",
       next.draft
         ? '<button id="copy">Copy email</button><label for="draft">Edit current draft</label><textarea id="draft" rows="10"></textarea>'
-        : "All document requests resolved.",
+        : "All document requests resolved. Your team makes the final credit decision.",
     ) +
     '<div id="comparison"></div>' +
     (previous
-      ? "<h3>" + (policyChange ? "Policy review" : "Evidence update") + "</h3>"
+      ? "<h3>" +
+        (reviewerChange
+          ? "Reviewer decision"
+          : policyChange
+            ? "Policy review"
+            : "Evidence update") +
+        "</h3>"
       : "") +
     changes.map((change) => item("Rule", change)).join("") +
     human.map((text) => item("Human", escape(text))).join("") +
@@ -310,7 +390,7 @@ async function execute() {
   get("download").onclick = () => {
     const link = document.createElement("a");
     link.href = URL.createObjectURL(
-      new Blob([pilotPlan(docs, policy)], {
+      new Blob([pilotPlan(docs, policy, decision)], {
         type: "text/markdown;charset=utf-8",
       }),
     );
@@ -343,6 +423,15 @@ async function execute() {
       }
     };
   }
+  result
+    .querySelectorAll<HTMLButtonElement>("[data-decision]")
+    .forEach((button) => {
+      button.disabled = button.dataset.decision === decision;
+      button.onclick = () => {
+        decision = button.dataset.decision as Decision;
+        execute();
+      };
+    });
   result.querySelectorAll<HTMLButtonElement>("[data-fact]").forEach(
     (button) =>
       (button.onclick = () => {
@@ -351,6 +440,7 @@ async function execute() {
       }),
   );
 
+  if (presenting) showStep(reviewerChange ? positionForApproval() : 0);
   get("send").onclick = () => {
     history.push(get<HTMLSelectElement>("reply").value as keyof typeof replies);
     replay();
@@ -358,6 +448,7 @@ async function execute() {
   if (history.length)
     get("rewind").onchange = () => {
       history.length = Number(input("rewind").value);
+      decision = "pending";
       replay();
     };
 }
@@ -366,6 +457,123 @@ function replay() {
   list();
   execute();
 }
+function pause() {
+  window.clearInterval(timer);
+  timer = undefined;
+  get("play").textContent = "Play";
+}
+function positionForApproval() {
+  return result.querySelectorAll("details:last-child .entry").length;
+}
+function showStep(index: number) {
+  const rows = [
+    ...result.querySelectorAll<HTMLElement>("details:last-child .entry"),
+    ...result.querySelectorAll<HTMLElement>(":scope > .entry:has(.Human)"),
+  ];
+  position = index;
+  const row = rows[index];
+  const done = !row;
+  controls.hidden = false;
+  slide.hidden = done;
+  result.hidden = !done;
+  state.textContent = done
+    ? "Complete"
+    : "Step " + (index + 1) + " / " + rows.length;
+  get<HTMLButtonElement>("back").disabled = index === 0;
+  get<HTMLButtonElement>("forward").disabled = done;
+  get<HTMLButtonElement>("play").disabled = done;
+  if (done || row?.querySelector("[data-decision]")) pause();
+  const doc = docs[Number(row?.dataset.doc)];
+  get("docs")
+    .querySelectorAll(".file")
+    .forEach((file, i) => file.classList.toggle("active", docs[i] === doc));
+  slide.replaceChildren();
+  if (!row) return;
+  if (doc && row.querySelector("[data-fact]")) {
+    const title = document.createElement("h3");
+    title.textContent = doc.name;
+    slide.append(title);
+  }
+  const copy = row.cloneNode(true) as HTMLElement;
+  const citation = copy.querySelector<HTMLButtonElement>("[data-fact]");
+  if (citation)
+    citation.onclick = () =>
+      result
+        .querySelector<HTMLButtonElement>(
+          '[data-fact="' + citation.dataset.fact + '"]',
+        )
+        ?.click();
+  copy
+    .querySelectorAll<HTMLButtonElement>("[data-decision]")
+    .forEach(
+      (button) =>
+        (button.onclick = () =>
+          result
+            .querySelector<HTMLButtonElement>(
+              '[data-decision="' + button.dataset.decision + '"]',
+            )
+            ?.click()),
+    );
+  slide.append(copy);
+}
+get("back").onclick = () => {
+  pause();
+  showStep(position - 1);
+};
+get("forward").onclick = () => {
+  pause();
+  showStep(position + 1);
+};
+get("play").onclick = () => {
+  if (timer) return pause();
+  get("play").textContent = "Pause";
+  timer = window.setInterval(() => showStep(position + 1), 4000);
+};
+get("fullscreen").onclick = async () => {
+  if (document.fullscreenElement) await document.exitFullscreen();
+  else
+    await document.documentElement.requestFullscreen().catch(() => {
+      get("fullscreen").textContent = "Fullscreen unavailable";
+    });
+};
+document.onfullscreenchange = () =>
+  (get("fullscreen").textContent = document.fullscreenElement
+    ? "Exit fullscreen"
+    : "Fullscreen");
+get("present").onclick = () => {
+  presenting = !presenting;
+  get("present").setAttribute("aria-pressed", String(presenting));
+  document.body.classList.toggle("presenting", presenting);
+  if (presenting) {
+    if (previous) showStep(0);
+    else execute();
+    controls.scrollIntoView({ block: "nearest" });
+  } else {
+    pause();
+    if (document.fullscreenElement) document.exitFullscreen();
+    controls.hidden = true;
+    slide.hidden = true;
+    result.hidden = false;
+    state.textContent = "Complete";
+    get("docs")
+      .querySelectorAll(".active")
+      .forEach((file) => file.classList.remove("active"));
+  }
+};
+get("exit").onclick = () => get("present").click();
+document.addEventListener("click", (event) => {
+  const target = event.target as Element;
+  if (target.closest("button:not(.tag), textarea, label")) return;
+  const tag = target.closest(".entry")?.querySelector(".tag");
+  if (!tag) return;
+  pause();
+  const owner = Object.values(owners).find(
+    ([label]) => label === tag.textContent,
+  )!;
+  get("source").textContent = owner[0];
+  article.textContent = owner[1];
+  dialog.showModal();
+});
 run.onclick = execute;
 for (const key of ["min", "proof", "months"])
   input(key).onchange = () => {

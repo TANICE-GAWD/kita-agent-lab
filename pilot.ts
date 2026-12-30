@@ -1,4 +1,12 @@
-import { defaults, packet, note, replies, review, type Doc } from "./review.ts";
+import {
+  defaults,
+  packet,
+  note,
+  replies,
+  review,
+  type Doc,
+  type Decision,
+} from "./review.ts";
 const march = replies["March + repeat estimate"];
 const invoice = replies["Matching paid invoice"];
 const conflict = replies["Invoice · different amount"];
@@ -37,7 +45,7 @@ export const examples = [
     "Initial packet with proof waived",
     [],
     { proof: false },
-    "1.38×. Request only March.",
+    "1.20× reported, 1.38× proposed. Request only March.",
   ],
   [
     "Restore proof on initial packet",
@@ -55,13 +63,21 @@ export const examples = [
     "March and matching invoice",
     [...march, ...invoice],
     {},
+    "1.20× reported, 1.38× proposed. Approval pending. No email.",
+  ],
+  [
+    "Reviewer accepts the repair",
+    [...march, ...invoice],
+    {},
     "1.38×. All checks pass. No email.",
+    "accept",
   ],
   [
     "Complete packet at 1.40× minimum",
     [...march, ...invoice],
     { min: 1.4 },
     "Flag DSCR for human review. No email.",
+    "accept",
   ],
 ] as const;
 function outcome(result: ReturnType<typeof review>) {
@@ -75,14 +91,24 @@ function outcome(result: ReturnType<typeof review>) {
     checks[0].status +
     "), " +
     checks[2].value +
+    (result.proposal
+      ? " · Proposed " +
+        result.proposal.adjusted +
+        " · " +
+        result.proposal.approval
+      : "") +
     ". " +
     (Object.values(requests).join("; ") || "No email") +
     (duplicates ? ". Duplicates: " + duplicates : "") +
     "."
   );
 }
-export function pilotPlan(docs: Doc[], policy: typeof defaults) {
-  const current = review(docs, policy);
+export function pilotPlan(
+  docs: Doc[],
+  policy: typeof defaults,
+  decision: Decision = "pending",
+) {
+  const current = review(docs, policy, undefined, undefined, decision);
   const lines = [
     "# CNC equipment loan pilot plan",
     note,
@@ -106,17 +132,37 @@ export function pilotPlan(docs: Doc[], policy: typeof defaults) {
       (c) =>
         "- " + c.name + " — " + c.status + " · " + c.value + " · " + c.detail,
     ),
+    ...(current.proposal
+      ? [
+          "Reported DSCR: " +
+            current.proposal.reported +
+            " · Proposed: " +
+            current.proposal.adjusted +
+            " · Approval: " +
+            current.proposal.approval,
+        ]
+      : []),
     "Open requests: " + (Object.values(current.requests).join("; ") || "None"),
     ...current.human.map((line) => "- " + line),
     "## Test pack",
     "Fixed examples use 1.25×, January–March coverage and paid invoice proof unless specified. The selected policy column applies your settings to the same evidence.",
-    ...examples.flatMap(([name, extra, settings, expected]) => [
+    ...examples.flatMap(([name, extra, settings, expected, action]) => [
       "### " + name,
       "- Expected: " + expected,
       "- Actual, fixed policy: " +
-        outcome(review([...packet, ...extra], { ...defaults, ...settings })),
+        outcome(
+          review(
+            [...packet, ...extra],
+            { ...defaults, ...settings },
+            undefined,
+            undefined,
+            action,
+          ),
+        ),
       "- Actual, selected policy: " +
-        outcome(review([...packet, ...extra], policy)),
+        outcome(
+          review([...packet, ...extra], policy, undefined, undefined, action),
+        ),
     ]),
     "### Source verification",
     "- Expected: Each cited value appears on its linked page.",

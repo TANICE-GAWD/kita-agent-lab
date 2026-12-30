@@ -3,8 +3,14 @@ import assert from "node:assert/strict";
 import { packet, defaults, replies, review } from "./review.ts";
 const march = replies["March + repeat estimate"];
 const invoice = replies["Matching paid invoice"];
-const check = (extra = [], policy = {}) =>
-  review([...packet, ...extra], { ...defaults, ...policy });
+const check = (extra = [], policy = {}, decision = "pending") =>
+  review(
+    [...packet, ...extra],
+    { ...defaults, ...policy },
+    undefined,
+    undefined,
+    decision,
+  );
 test("duplicate reply keeps evidence and requests", () => {
   const first = check(march),
     second = check([...march, ...march]);
@@ -29,7 +35,8 @@ test("conflict overrides waiver", () => {
 });
 test("proof waiver and restoration", () => {
   const waived = check([], { proof: false });
-  assert.equal(waived.ratio, 1.38);
+  assert.equal(waived.ratio, 1.2);
+  assert.equal(waived.proposal.adjusted, "1.38×");
   assert.deepEqual(Object.keys(waived.requests), ["March"]);
   assert.equal(check().ratio, 1.2);
 });
@@ -39,7 +46,7 @@ test("equal threshold passes with two requests", () => {
   assert.deepEqual(Object.keys(result.requests), ["March", "invoice"]);
 });
 test("complete file below minimum needs human review only", () => {
-  const result = check([...march, ...invoice], { min: 1.4 });
+  const result = check([...march, ...invoice], { min: 1.4 }, "accept");
   assert.equal(result.checks[0].status, "Flag");
   assert.equal(result.draft, "");
   assert.ok(result.human.length);
@@ -54,7 +61,7 @@ test("all cited values exist on their source pages", () => {
 });
 test("complete evidence passes and disabled checks skip requests", () => {
   assert.deepEqual(
-    check([...march, ...invoice]).checks.map((c) => c.status),
+    check([...march, ...invoice], {}, "accept").checks.map((c) => c.status),
     ["Pass", "Pass", "Pass"],
   );
   assert.equal(check([], { months: false, proof: false }).draft, "");
@@ -89,4 +96,30 @@ test("pilot plan compares fixed examples with the selected threshold", () => {
   assert.match(plan, /Actual, fixed policy: 1.38× \(Pass\)/);
   assert.match(plan, /Actual, selected policy: 1.38× \(Flag\)/);
   assert.match(plan, /https:\/\/demo.kita.ai/);
+});
+
+test("payment verifies the invoice but the reviewer controls the adjustment", () => {
+  const docs = [...march, ...invoice];
+  const pending = check(docs);
+  assert.equal(pending.ratio, 1.2);
+  assert.equal(pending.proposal.adjusted, "1.38×");
+  assert.equal(pending.proposal.approval, "Pending");
+  assert.equal(pending.draft, "");
+  assert.equal(check(docs, {}, "accept").ratio, 1.38);
+  assert.equal(check(docs, {}, "reject").ratio, 1.2);
+  const evidence = check(docs, {}, "evidence");
+  assert.match(evidence.draft, /maintenance history/);
+  assert.equal(evidence.eligible, 0);
+  assert.equal(
+    check(
+      [...docs, ...replies["Invoice · different amount"]],
+      { proof: false },
+      "accept",
+    ).eligible,
+    0,
+  );
+  assert.match(
+    pilotPlan([...packet, ...docs], defaults, "accept"),
+    /Approval: Accepted/,
+  );
 });

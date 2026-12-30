@@ -1,4 +1,5 @@
 export type Doc = { id: string; name: string; pages: string[] };
+export type Decision = "pending" | "accept" | "reject" | "evidence";
 export const defaults = { min: 1.25, months: true, proof: true };
 export const note =
   "A machine shop wants to finance a new CNC machine. The owner claims an $18,000 emergency repair was a one-time expense. Please review January through March statements.";
@@ -68,6 +69,7 @@ export function review(
   policy: typeof defaults,
   account = "4821",
   borrower = shop,
+  decision: Decision = "pending",
 ) {
   const seen = new Set<string>();
   const facts: { doc: Doc; page: number; value: string; label: string }[] = [];
@@ -130,8 +132,26 @@ export function review(
     (invoice.size === 1 && claim.size === 1 && !invoice.has(repair));
   const assumption =
     repair > 0 && !policy.proof && !paid.has(repair) && !conflict;
-  const eligible =
-    conflict || !repair || (policy.proof && !paid.has(repair)) ? 0 : repair;
+  const matched = !conflict && repair > 0 && paid.has(repair);
+  const canReview = matched || assumption;
+  const eligible = canReview && decision === "accept" ? repair : 0;
+  const approval = {
+    pending: "Pending",
+    accept: "Accepted",
+    reject: "Rejected",
+    evidence: "Evidence requested",
+  }[decision];
+  if (canReview)
+    human.push(
+      "Add-back approval · " +
+        approval +
+        ". " +
+        (decision === "accept"
+          ? "Reviewer accepted the repair as non-recurring."
+          : decision === "reject"
+            ? "Reviewer excluded the repair."
+            : "Confirm whether the repair was a one-time expense."),
+    );
   const missing = periods.filter((m) => !found.has(m.toLowerCase()));
   const requests: Record<string, string> = {};
   const reason =
@@ -165,8 +185,7 @@ export function review(
     human.push(
       "Resolve conflicting repair amounts before counting an add-back.",
     );
-  if (assumption)
-    human.push("Policy assumption · repair accepted without paid invoice.");
+  if (assumption) human.push("Policy assumption · invoice proof waived.");
   if (enabled && !cash.size)
     requests.cash =
       "annual financial summary showing cash available for debt service";
@@ -176,7 +195,12 @@ export function review(
     for (const month of missing)
       requests[month] =
         month + " 2026 statement for operating account ending " + account;
-  if (repair && !eligible && !conflict)
+  if (canReview && decision === "evidence")
+    requests.recurrence =
+      "maintenance history and a written explanation of why the " +
+      money(repair) +
+      " repair was a one-time expense";
+  if (repair && !canReview && !conflict)
     requests.invoice =
       "paid invoice for the " + money(repair) + " emergency repair";
   const checks = [
@@ -209,10 +233,14 @@ export function review(
       name: "Repair add-back",
       status: conflict
         ? "Flag"
-        : requests.invoice
-          ? "Watch"
-          : !policy.proof
-            ? "Skipped"
+        : canReview
+          ? decision === "accept"
+            ? "Pass"
+            : decision === "reject"
+              ? "Flag"
+              : "Watch"
+          : requests.invoice
+            ? "Watch"
             : "Pass",
       value: money(eligible) + " eligible",
       detail: ambiguous
@@ -220,8 +248,10 @@ export function review(
         : conflict
           ? "Conflicting amounts · " +
             [...claim, ...invoice].map(money).join(" vs ")
-          : assumption
-            ? "Proof waived · policy assumption"
+          : canReview
+            ? (matched ? "Paid invoice matched" : "Proof waived") +
+              " · Approval " +
+              approval.toLowerCase()
             : requests.invoice
               ? "Paid invoice required for " + money(repair)
               : repair
@@ -229,6 +259,19 @@ export function review(
                 : "No repair claim",
     },
   ];
+  const proposal = canReview
+    ? {
+        matched,
+        approval,
+        amount: money(repair),
+        reported: reason
+          ? "Unable to calculate"
+          : (base / service).toFixed(2) + "×",
+        adjusted: reason
+          ? "Unable to calculate"
+          : ((base + repair) / service).toFixed(2) + "×",
+      }
+    : null;
   const last = docs.at(-1)?.id;
   const intro =
     last === "Repair estimate" && docs.length > 4 && found.has("march")
@@ -248,5 +291,15 @@ export function review(
       list.map((item) => "• " + item).join("\n") +
       "\n\nThank you,\nCredit team"
     : "";
-  return { arrivals, facts, checks, human, requests, draft, ratio, eligible };
+  return {
+    arrivals,
+    facts,
+    checks,
+    human,
+    requests,
+    draft,
+    ratio,
+    eligible,
+    proposal,
+  };
 }

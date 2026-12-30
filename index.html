@@ -26,7 +26,10 @@
           <div class="event">MASTERCLASS <b>·</b> JAN 7, 2027</div>
           <h1>Lending Agent Sandbox</h1>
         </div>
-        <button id="reset">↺ &nbsp; Reset</button>
+        <div>
+          <button id="present" aria-pressed="false">Presenter mode</button
+          ><button id="reset">↺ &nbsp; Reset</button>
+        </div>
       </div>
       <div class="columns">
         <div>
@@ -80,6 +83,18 @@
             <h2>Execution trace</h2>
             <span id="state" role="status">Ready</span>
           </div>
+          <small
+            >Simulation · Preloaded sample facts and local rules. No live AI
+            calls.</small
+          >
+          <div id="controls" hidden>
+            <button id="back">Previous step</button>
+            <button id="forward">Next step</button>
+            <button id="play">Play</button>
+            <button id="fullscreen">Fullscreen</button>
+            <button id="exit">Exit presenter</button>
+          </div>
+          <div id="slide" hidden aria-live="polite"></div>
           <div id="result"></div>
         </section>
       </div>
